@@ -5,8 +5,8 @@
 - **Proyecto:** evm-management
 - **Objetivo:** aplicación de gestión de proyectos con indicadores Earned Value
   Management (EVM).
-- **Fase actual:** configuración y estructura inicial (base técnica del
-  backend). No se implementa dominio funcional todavía.
+- **Fase actual:** CRUD de proyectos implementado sobre la base técnica. Aún no se implementa
+  el resto del dominio funcional (actividades, EVM, dashboard, frontend).
 - **Stack:** Java 21, Spring Boot 4.1.0, PostgreSQL, Flyway, Gradle Wrapper.
 
 ## Herramientas de IA utilizadas
@@ -458,6 +458,846 @@ No continúes automáticamente con otra fase.
     incluyen `spring-boot-starter-test` de forma transitiva.
   - Se eliminó `spring-boot-h2console` (no requerido) y se movió H2 a
     `testRuntimeOnly` para restringirlo a pruebas.
+
+### Prompt 2
+
+- **Número:** 2
+- **Fecha:** 2026-08-02
+- **Herramienta utilizada:** GitHub Copilot (agente en VS Code)
+- **Objetivo:** implementar exclusivamente el CRUD de proyectos (entidad, DTOs,
+  mapper, repositorio, servicio, controlador, excepción, migración Flyway `V1`,
+  pruebas unitarias y de integración) sobre la base técnica existente, sin
+  avanzar a otras fases.
+- **Texto exacto del prompt:**
+
+```
+"Actúa como ingeniero senior Java y continúa el desarrollo de la aplicación EVM desde la base técnica existente.
+
+Esta fase implementará exclusivamente el CRUD de proyectos.
+
+Tecnologías actuales:
+
+- Java 21
+- Spring Boot 4.1.0
+- Gradle
+- Spring MVC
+- Spring Data JPA
+- PostgreSQL
+- H2 para pruebas
+- Flyway
+- Bean Validation
+- JUnit 5
+- Mockito
+- MockMvc
+
+IMPORTANTE:
+
+No implementes todavía:
+
+- Actividades.
+- CRUD de actividades.
+- EvmCalculator.
+- Indicadores EVM.
+- Dashboard.
+- Frontend.
+- Autenticación.
+- Usuarios.
+- Roles.
+- Spring Security.
+- Swagger/OpenAPI.
+- JaCoCo.
+- Microservicios.
+
+No continúes automáticamente con otra fase cuando termines.
+
+==================================================
+1. VALIDACIÓN INICIAL
+==================================================
+
+Antes de modificar archivos, ejecuta:
+
+git status
+git branch --show-current
+git log --oneline --decorate --graph --all -15
+
+Verifica que:
+
+- La rama actual sea feature/project-crud.
+- El working tree esté limpio.
+- La rama develop exista.
+- La base técnica esté integrada.
+- No existan archivos pendientes.
+
+No trabajes directamente sobre main o develop.
+
+Después ejecuta:
+
+.\gradlew.bat clean test
+.\gradlew.bat clean build
+
+Registra el estado inicial y cualquier error existente.
+
+Usa siempre el Gradle Wrapper. No uses una instalación global de Gradle.
+
+==================================================
+2. INSPECCIÓN DEL PROYECTO
+==================================================
+
+Revisa antes de implementar:
+
+- build.gradle
+- settings.gradle
+- src/main/resources/application.yml
+- src/test/resources/application-test.yml
+- docker-compose.yml
+- GlobalExceptionHandler
+- ApiErrorResponse
+- README.md
+- docs/ARCHITECTURE.md
+- AI_PROCESS.md
+- FOUNDATION_REPORT.md
+- configuración actual de Flyway
+
+Respeta la arquitectura existente organizada por funcionalidad.
+
+No cambies versiones ni agregues dependencias salvo que exista una necesidad técnica real y directamente relacionada con esta fase.
+
+==================================================
+3. ENTIDAD PROJECT
+==================================================
+
+Crea:
+
+src/main/java/com/trycore/evm/project/entity/Project.java
+
+La entidad debe tener únicamente estos campos:
+
+- id: Long
+- name: String
+- description: String
+- cutOffDate: LocalDate
+- createdAt: Instant
+- updatedAt: Instant
+
+Configuración:
+
+- Tabla: projects
+- id generado mediante estrategia IDENTITY.
+- Usa anotaciones de jakarta.persistence.
+- No uses borrado lógico.
+- No implementes todavía relaciones con Activity.
+
+Restricciones:
+
+name:
+- obligatorio
+- máximo 120 caracteres
+- almacenar el valor sin espacios innecesarios al inicio o al final
+
+description:
+- opcional
+- máximo 1000 caracteres
+
+cutOffDate:
+- obligatoria
+- puede ser una fecha pasada, presente o futura
+
+createdAt:
+- generado automáticamente al crear
+- no actualizable
+- almacenado en UTC
+- no recibido desde el cliente
+
+updatedAt:
+- generado automáticamente al crear
+- actualizado automáticamente cuando se modifica la entidad
+- almacenado en UTC
+- no recibido desde el cliente
+
+Puedes utilizar @PrePersist y @PreUpdate para manejar createdAt y updatedAt.
+
+No agregues campos como:
+
+- code
+- status
+- ownerId
+- budget
+- startDate
+- endDate
+- active
+
+==================================================
+4. MIGRACIÓN FLYWAY
+==================================================
+
+Crea:
+
+src/main/resources/db/migration/V1__create_projects_table.sql
+
+Debe crear la tabla projects con:
+
+- id BIGINT generado por identidad y llave primaria
+- name VARCHAR(120) NOT NULL
+- description VARCHAR(1000)
+- cut_off_date DATE NOT NULL
+- created_at TIMESTAMP WITH TIME ZONE NOT NULL
+- updated_at TIMESTAMP WITH TIME ZONE NOT NULL
+
+La migración debe ser compatible con:
+
+- PostgreSQL
+- H2 en modo PostgreSQL
+
+Usa una definición de identidad compatible, por ejemplo:
+
+BIGINT GENERATED BY DEFAULT AS IDENTITY
+
+No uses:
+
+- schema.sql
+- data.sql
+- ddl-auto=create
+- ddl-auto=update
+
+Mantén:
+
+spring.jpa.hibernate.ddl-auto: validate
+
+No insertes datos de prueba en V1.
+
+Flyway debe ejecutar la migración tanto en el perfil normal como en el perfil test.
+
+==================================================
+5. DTO DE ENTRADA Y SALIDA
+==================================================
+
+Crea:
+
+src/main/java/com/trycore/evm/project/dto/ProjectCreateRequest.java
+src/main/java/com/trycore/evm/project/dto/ProjectUpdateRequest.java
+src/main/java/com/trycore/evm/project/dto/ProjectResponse.java
+
+Utiliza Java records cuando sea apropiado.
+
+ProjectCreateRequest:
+
+- name
+- description
+- cutOffDate
+
+ProjectUpdateRequest:
+
+- name
+- description
+- cutOffDate
+
+ProjectResponse:
+
+- id
+- name
+- description
+- cutOffDate
+- createdAt
+- updatedAt
+
+Validaciones para los DTO de entrada:
+
+name:
+- @NotBlank
+- @Size(max = 120)
+
+description:
+- @Size(max = 1000)
+
+cutOffDate:
+- @NotNull
+
+Usa mensajes claros, por ejemplo:
+
+- Project name is required
+- Project name must not exceed 120 characters
+- Project description must not exceed 1000 characters
+- Cut-off date is required
+
+No expongas la entidad JPA directamente desde ningún endpoint.
+
+==================================================
+6. MAPPER
+==================================================
+
+Crea:
+
+src/main/java/com/trycore/evm/project/mapper/ProjectMapper.java
+
+Debe implementar:
+
+- Project toEntity(ProjectCreateRequest request)
+- void updateEntity(ProjectUpdateRequest request, Project project)
+- ProjectResponse toResponse(Project project)
+
+Reglas:
+
+- Debe ser un componente de Spring o una clase estática sencilla, según el estilo actual del proyecto.
+- No agregues MapStruct.
+- No debe consultar repositorios.
+- No debe contener lógica HTTP.
+- No debe lanzar excepciones de negocio.
+- No debe asignar id.
+- No debe modificar createdAt.
+- No debe generar createdAt ni updatedAt si la entidad los administra.
+- Debe aplicar trim al nombre antes de guardarlo.
+- Si description no es null, puede normalizar espacios iniciales y finales sin alterar su contenido interno.
+
+==================================================
+7. REPOSITORIO
+==================================================
+
+Crea:
+
+src/main/java/com/trycore/evm/project/repository/ProjectRepository.java
+
+Debe extender:
+
+JpaRepository<Project, Long>
+
+No agregues consultas que no sean necesarias.
+
+No agregues:
+
+- paginación
+- búsqueda por nombre
+- nombres únicos
+- filtros
+- Specifications
+- consultas nativas
+
+==================================================
+8. EXCEPCIÓN PROJECT_NOT_FOUND
+==================================================
+
+Crea:
+
+src/main/java/com/trycore/evm/project/exception/ProjectNotFoundException.java
+
+Debe recibir el id y generar un mensaje como:
+
+Project with id 25 was not found
+
+Actualiza GlobalExceptionHandler para manejar esta excepción y devolver:
+
+- HTTP 404
+- error: PROJECT_NOT_FOUND
+- message: mensaje de la excepción
+- path
+- timestamp
+- validationErrors vacío o null, según el contrato actual
+
+No expongas stack traces, nombres internos de clases ni detalles de la base de datos.
+
+Mantén el manejo existente de:
+
+- MethodArgumentNotValidException
+- ConstraintViolationException
+- HttpMessageNotReadableException
+- Exception general
+
+==================================================
+9. SERVICIO
+==================================================
+
+Crea:
+
+src/main/java/com/trycore/evm/project/service/ProjectService.java
+
+Usa una clase concreta. No crees una interfaz y una implementación adicional si solo existiría una implementación.
+
+Métodos obligatorios:
+
+ProjectResponse create(ProjectCreateRequest request)
+
+List<ProjectResponse> findAll()
+
+ProjectResponse findById(Long id)
+
+ProjectResponse update(Long id, ProjectUpdateRequest request)
+
+void delete(Long id)
+
+Reglas:
+
+- Usa @Transactional en create, update y delete.
+- Usa @Transactional(readOnly = true) en findAll y findById.
+- La lógica debe permanecer fuera del controlador.
+- findAll debe devolver una lista vacía si no hay registros.
+- findById debe lanzar ProjectNotFoundException cuando no exista.
+- update debe modificar la entidad existente.
+- update no debe borrar y volver a crear el proyecto.
+- update debe conservar id y createdAt.
+- delete debe validar primero que el proyecto exista.
+- No uses getReferenceById cuando sea necesario comprobar existencia.
+- No captures Exception de forma genérica.
+- No implementes nombres únicos.
+- No implementes cálculos EVM.
+- No implementes Activity.
+
+==================================================
+10. CONTROLADOR REST
+==================================================
+
+Crea:
+
+src/main/java/com/trycore/evm/project/controller/ProjectController.java
+
+Ruta base:
+
+/api/projects
+
+Endpoints:
+
+--------------------------------------------------
+POST /api/projects
+--------------------------------------------------
+
+- Recibe ProjectCreateRequest.
+- Usa @Valid.
+- Crea un proyecto.
+- Retorna HTTP 201 Created.
+- Retorna ProjectResponse.
+- Incluye el header:
+
+Location: /api/projects/{id}
+
+--------------------------------------------------
+GET /api/projects
+--------------------------------------------------
+
+- Retorna HTTP 200.
+- Retorna List<ProjectResponse>.
+- Puede retornar una lista vacía.
+
+--------------------------------------------------
+GET /api/projects/{id}
+--------------------------------------------------
+
+- Retorna HTTP 200 cuando existe.
+- Retorna ProjectResponse.
+- Retorna HTTP 404 mediante ProjectNotFoundException cuando no existe.
+
+--------------------------------------------------
+PUT /api/projects/{id}
+--------------------------------------------------
+
+- Recibe ProjectUpdateRequest.
+- Usa @Valid.
+- Realiza una actualización completa.
+- Retorna HTTP 200.
+- Retorna ProjectResponse.
+- Retorna HTTP 404 cuando no existe.
+
+--------------------------------------------------
+DELETE /api/projects/{id}
+--------------------------------------------------
+
+- Retorna HTTP 204 No Content.
+- No retorna body.
+- Retorna HTTP 404 cuando no existe.
+
+Reglas del controlador:
+
+- No debe contener lógica de negocio.
+- No debe acceder directamente al repositorio.
+- No debe devolver entidades JPA.
+- No debe capturar excepciones.
+- No debe usar una envoltura genérica para respuestas exitosas.
+- Usa ResponseEntity únicamente cuando sea necesario para Location o un estado explícito.
+- Mantén exactamente los códigos HTTP definidos.
+
+==================================================
+11. PRUEBAS UNITARIAS
+==================================================
+
+Crea pruebas unitarias para ProjectService con:
+
+- JUnit 5
+- Mockito
+- MockitoExtension
+
+No levantes el contexto de Spring en estas pruebas.
+
+Cubre como mínimo:
+
+1. Crear un proyecto correctamente.
+2. Verificar que create guarda la entidad.
+3. Consultar todos los proyectos.
+4. Consultar cuando la lista está vacía.
+5. Consultar un proyecto existente.
+6. Consultar un proyecto inexistente.
+7. Actualizar un proyecto existente.
+8. Actualizar un proyecto inexistente.
+9. Verificar que update conserva el id.
+10. Verificar que update conserva createdAt.
+11. Eliminar un proyecto existente.
+12. Eliminar un proyecto inexistente.
+13. Verificar las interacciones con ProjectRepository.
+14. Verificar que no se invoca save cuando una actualización falla por proyecto inexistente.
+15. Verificar que no se invoca delete cuando el proyecto no existe.
+
+No hagas pruebas que solo validen que el resultado no sea null.
+
+Verifica:
+
+- valores
+- excepciones
+- interacciones
+- cantidad de invocaciones
+- conservación de campos
+
+==================================================
+12. PRUEBAS DE INTEGRACIÓN
+==================================================
+
+Crea pruebas de integración del controlador utilizando:
+
+- Spring Boot Test
+- MockMvc
+- perfil test
+- H2
+- Flyway
+
+Debe existir al menos una prueba para cada endpoint:
+
+1. POST /api/projects retorna 201.
+2. POST retorna header Location.
+3. GET /api/projects retorna 200.
+4. GET /api/projects/{id} retorna 200.
+5. PUT /api/projects/{id} retorna 200.
+6. DELETE /api/projects/{id} retorna 204.
+
+Casos adicionales obligatorios:
+
+7. GET de id inexistente retorna 404.
+8. PUT de id inexistente retorna 404.
+9. DELETE de id inexistente retorna 404.
+10. POST con nombre vacío retorna 400.
+11. POST con nombre compuesto solo por espacios retorna 400.
+12. POST sin cutOffDate retorna 400.
+13. POST con nombre mayor de 120 caracteres retorna 400.
+14. POST con descripción mayor de 1000 caracteres retorna 400.
+15. PUT con datos inválidos retorna 400.
+16. Verificar el contrato de ApiErrorResponse para errores 400.
+17. Verificar el contrato de ApiErrorResponse para PROJECT_NOT_FOUND.
+18. Verificar que DELETE elimina realmente el registro.
+19. Verificar que PUT mantiene el id.
+20. Verificar que PUT mantiene createdAt.
+21. Verificar que PUT actualiza updatedAt.
+22. Verificar que GET de todos devuelve lista vacía cuando no existen proyectos.
+23. Verificar que la entidad JPA no se expone directamente.
+
+Las pruebas deben ser independientes.
+
+Usa una estrategia confiable de limpieza:
+
+- repository.deleteAll() en @BeforeEach
+- @Transactional
+- o una estrategia equivalente
+
+No dependas del orden de ejecución.
+
+No uses PostgreSQL externo para las pruebas.
+
+Flyway debe aplicar V1 durante las pruebas y Hibernate debe validar el esquema.
+
+==================================================
+13. VALIDACIÓN MANUAL OPCIONAL
+==================================================
+
+Si Docker está disponible:
+
+1. Ejecuta:
+
+docker compose up -d
+
+2. Verifica el estado:
+
+docker compose ps
+
+3. Ejecuta:
+
+.\gradlew.bat bootRun
+
+4. Prueba al menos:
+
+GET /actuator/health
+
+POST /api/projects
+
+GET /api/projects
+
+Si Docker no está disponible, no bloquees la fase. Registra el pendiente y valida completamente con H2.
+
+No inventes resultados de PostgreSQL si no se ejecutaron realmente.
+
+==================================================
+14. CALIDAD DEL CÓDIGO
+==================================================
+
+Verifica:
+
+- Sin TODO.
+- Sin FIXME.
+- Sin bloques comentados.
+- Sin imports sin uso.
+- Sin clases vacías.
+- Sin variables sin uso.
+- Sin lógica de negocio en el controlador.
+- Sin acceso al repositorio desde el controlador.
+- Sin exposición de entidades.
+- Sin duplicación innecesaria.
+- Sin strings mágicos repetidos cuando sea razonable centralizarlos.
+- Nombres descriptivos.
+- Métodos pequeños y con una responsabilidad clara.
+
+No agregues abstracciones innecesarias.
+
+No agregues una interfaz por cada clase únicamente para aparentar arquitectura.
+
+==================================================
+15. VALIDACIÓN FINAL
+==================================================
+
+Ejecuta:
+
+.\gradlew.bat clean test
+
+Después ejecuta:
+
+.\gradlew.bat clean build
+
+Confirma:
+
+- Todas las pruebas pasan.
+- Flyway aplica V1.
+- Hibernate valida el esquema.
+- El proyecto compila.
+- El JAR se genera.
+- No se deshabilitó ninguna prueba.
+- No se cambió ddl-auto a create o update.
+- No se implementaron componentes fuera del alcance.
+
+Registra el resultado exacto:
+
+- Duración.
+- Cantidad total de pruebas.
+- Cantidad de pruebas exitosas.
+- Cantidad de pruebas fallidas.
+- Resultado del build.
+
+==================================================
+16. DOCUMENTACIÓN
+==================================================
+
+Actualiza README.md con:
+
+- Estado actual del CRUD de proyectos.
+- Modelo Project.
+- Endpoints disponibles.
+- Ejemplos breves de request y response.
+- Códigos HTTP.
+- Cómo ejecutar las pruebas.
+- Migración V1.
+- Cómo ejecutar el backend.
+- Qué funcionalidades continúan pendientes.
+
+Actualiza:
+
+docs/ARCHITECTURE.md
+
+Incluye:
+
+- Estructura real del módulo project.
+- Flujo Controller → Service → Repository.
+- Uso de DTO.
+- Responsabilidad del mapper.
+- Persistencia con JPA.
+- Administración de createdAt y updatedAt.
+- Manejo de ProjectNotFoundException.
+- Dependencias entre paquetes.
+
+No documentes Activity, EVM o Dashboard como implementados.
+
+==================================================
+17. AI_PROCESS.md
+==================================================
+
+Agrega este prompt completo y textual dentro de:
+
+## Registro cronológico de prompts
+
+Debe registrarse como el siguiente prompt después de la fase de fundación.
+
+Incluye:
+
+- Número del prompt.
+- Fecha.
+- Herramienta utilizada.
+- Objetivo.
+- Texto exacto del prompt.
+- Resultado de la interacción.
+- Decisiones tomadas después de revisar el resultado.
+
+No resumas ni parafrasees el texto del prompt.
+
+No inventes todavía decisiones en las que no se siguió a la IA.
+
+Mantén como pendientes las secciones que aún no tengan información real.
+
+==================================================
+18. REPORTE DE LA FASE
+==================================================
+
+Crea:
+
+PROJECT_CRUD_REPORT.md
+
+Debe contener:
+
+- Estado inicial.
+- Rama utilizada.
+- Commit base.
+- Archivos creados.
+- Archivos modificados.
+- Entidad implementada.
+- DTO implementados.
+- Mapper implementado.
+- Repositorio implementado.
+- Servicio implementado.
+- Controlador implementado.
+- Excepción implementada.
+- Modificaciones al GlobalExceptionHandler.
+- Migración V1.
+- Endpoints disponibles.
+- Validaciones.
+- Pruebas unitarias.
+- Pruebas de integración.
+- Resultado exacto de clean test.
+- Resultado exacto de clean build.
+- Cantidad total de pruebas.
+- Problemas encontrados.
+- Soluciones aplicadas.
+- Decisiones técnicas.
+- Validación con PostgreSQL, indicando honestamente si pudo realizarse.
+- Funcionalidades no implementadas.
+- Próximo paso recomendado.
+
+==================================================
+19. GIT Y COMMIT
+==================================================
+
+Al terminar:
+
+1. Ejecuta:
+
+git status
+git diff
+git diff --staged
+
+2. Revisa que no existan archivos ajenos a esta fase.
+
+3. Agrega los archivos necesarios.
+
+4. Crea el commit:
+
+Add project management CRUD
+
+5. Ejecuta nuevamente:
+
+git status
+git log --oneline --decorate -10
+
+6. Confirma que el working tree esté limpio.
+
+7. Haz push únicamente de:
+
+feature/project-crud
+
+Comando esperado:
+
+git push origin feature/project-crud
+
+No hagas:
+
+- merge hacia develop
+- merge hacia main
+- rebase de main
+- force push
+- eliminación de ramas
+- creación o integración automática de Pull Request
+
+==================================================
+20. RESPUESTA FINAL
+==================================================
+
+Al finalizar muestra:
+
+1. Resumen de lo implementado.
+2. Árbol de archivos del módulo project.
+3. Contrato de cada endpoint.
+4. Contenido funcional de la migración V1.
+5. Validaciones implementadas.
+6. Pruebas unitarias implementadas.
+7. Pruebas de integración implementadas.
+8. Resultado exacto de clean test.
+9. Resultado exacto de clean build.
+10. Cantidad total de pruebas.
+11. Rama actual.
+12. Commit creado.
+13. Estado del push.
+14. Archivos de documentación actualizados.
+15. Errores o pendientes.
+16. Confirmación explícita de que no se implementaron todavía:
+
+- Activity.
+- CRUD de actividades.
+- EvmCalculator.
+- Indicadores EVM.
+- Dashboard.
+- Frontend.
+- Autenticación.
+- Swagger/OpenAPI.
+- JaCoCo.
+
+No continúes automáticamente con otra fase."
+```
+
+- **Resultado de la interacción:** se implementó el módulo `project` completo:
+  entidad `Project` con `@PrePersist`/`@PreUpdate`, migración `V1`
+  (`create_projects_table.sql`), DTOs (`ProjectCreateRequest`,
+  `ProjectUpdateRequest`, `ProjectResponse`) con Bean Validation, `ProjectMapper`
+  (componente de Spring con `trim`), `ProjectRepository` (`JpaRepository`),
+  `ProjectNotFoundException`, `ProjectService` (transaccional) y
+  `ProjectController` (`/api/projects`). Se actualizó `GlobalExceptionHandler`
+  para traducir `ProjectNotFoundException` a `404 PROJECT_NOT_FOUND`. Se
+  agregaron 9 pruebas unitarias (`ProjectServiceTest` con Mockito) y 18 de
+  integración (`ProjectControllerIntegrationTest` con MockMvc + H2 + Flyway).
+  `clean test` y `clean build` finalizaron con `BUILD SUCCESSFUL`; 29 pruebas en
+  total, todas exitosas.
+- **Decisiones tomadas después de revisar el resultado:**
+  - En las pruebas unitarias se combinó un `ProjectRepository` simulado con un
+    `ProjectMapper` real, para verificar valores y el `trim` de forma
+    significativa además de las interacciones.
+  - En las pruebas de integración el JSON se construye manualmente en lugar de
+    inyectar `ObjectMapper`, porque Spring Boot 4 adopta Jackson 3 (paquete
+    `tools.jackson`) y así se evita acoplar las pruebas a una versión concreta.
+  - `@AutoConfigureMockMvc` se importó desde
+    `org.springframework.boot.webmvc.test.autoconfigure` (nuevo paquete en
+    Spring Boot 4) y se anotó explícitamente, dado que `@SpringBootTest` ya no
+    configura `MockMvc` de forma automática.
+  - La verificación de `updatedAt` en integración relee `createdAt`/`updatedAt`
+    desde la base de datos (misma precisión) para evitar falsos negativos por
+    truncamiento frente a valores en memoria.
+  - Se aceptó que `GlobalExceptionHandler` (en `shared`) dependa de
+    `project.exception`, porque el prompt exige que el manejador global traduzca
+    `ProjectNotFoundException`.
 
 ## Cómo aprendí Earned Value Management
 
