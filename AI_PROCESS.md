@@ -5,8 +5,9 @@
 - **Proyecto:** evm-management
 - **Objetivo:** aplicación de gestión de proyectos con indicadores Earned Value
   Management (EVM).
-- **Fase actual:** CRUD de proyectos implementado sobre la base técnica. Aún no se implementa
-  el resto del dominio funcional (actividades, EVM, dashboard, frontend).
+- **Fase actual:** CRUD de proyectos y CRUD de actividades implementados sobre
+  la base técnica. Aún no se implementa el resto del dominio funcional (cálculo
+  EVM, dashboard, frontend).
 - **Stack:** Java 21, Spring Boot 4.1.0, PostgreSQL, Flyway, Gradle Wrapper.
 
 ## Herramientas de IA utilizadas
@@ -1366,6 +1367,967 @@ Al final informa:
     `JpaRepository` es suficiente.
   - No se modificó `createdAt` manualmente ni se generó `updatedAt` en el
     mapper; se conservaron `@PrePersist` y `@PreUpdate` en `Project`.
+
+### Prompt 3
+
+- **Número:** 3
+- **Fecha:** 2026-08-02
+- **Herramienta utilizada:** GitHub Copilot (agente en VS Code)
+- **Objetivo:** implementar exclusivamente el CRUD de actividades asociadas a
+  proyectos (entidad `Activity` con relación `ManyToOne` hacia `Project`,
+  migración Flyway `V2`, DTOs, mapper, repositorio, servicio, controlador REST
+  anidado, excepción `ActivityNotFoundException` y su manejo global, pruebas
+  unitarias y de integración), sin implementar todavía cálculos EVM, dashboard,
+  frontend ni otras fases.
+- **Texto exacto del prompt:**
+
+```
+Actúa como ingeniero senior Java y continúa el desarrollo de la aplicación EVM desde la rama feature/activity-crud.
+
+Esta fase implementará exclusivamente el CRUD de actividades asociadas a proyectos.
+
+Tecnologías actuales:
+
+- Java 21
+- Spring Boot 4.1.0
+- Gradle
+- Spring MVC
+- Spring Data JPA
+- PostgreSQL
+- H2 para pruebas
+- Flyway
+- Bean Validation
+- JUnit 5
+- Mockito
+- MockMvc
+
+El CRUD de Project ya está implementado e integrado en develop.
+
+IMPORTANTE:
+
+No implementes todavía:
+
+- EvmCalculator.
+- Cálculos PV, EV, CV, SV, CPI, SPI, EAC o VAC.
+- Indicadores consolidados.
+- Dashboard.
+- Frontend.
+- Autenticación.
+- Spring Security.
+- Swagger/OpenAPI.
+- JaCoCo.
+- Microservicios.
+
+No continúes automáticamente con otra fase.
+
+==================================================
+1. VALIDACIÓN INICIAL
+==================================================
+
+Antes de modificar archivos, ejecuta:
+
+git status
+git branch --show-current
+git log --oneline --decorate --graph --all -15
+
+Verifica que:
+
+- La rama actual sea feature/activity-crud.
+- El working tree esté limpio.
+- La rama provenga de develop después de integrar el CRUD de proyectos.
+- El módulo Project y la migración V1 estén disponibles.
+
+No trabajes directamente sobre main o develop.
+
+Ejecuta también:
+
+.\gradlew.bat clean test
+.\gradlew.bat clean build
+
+Registra el estado inicial, número de pruebas y cualquier error preexistente.
+
+Usa exclusivamente el Gradle Wrapper.
+
+==================================================
+2. INSPECCIÓN DEL CÓDIGO EXISTENTE
+==================================================
+
+Antes de implementar, revisa:
+
+- Project.java
+- ProjectRepository.java
+- ProjectService.java
+- ProjectController.java
+- ProjectNotFoundException.java
+- ProjectMapper.java
+- DTO de Project
+- GlobalExceptionHandler.java
+- ApiErrorResponse.java
+- V1__create_projects_table.sql
+- application.yml
+- application-test.yml
+- README.md
+- docs/ARCHITECTURE.md
+- AI_PROCESS.md
+- PROJECT_CRUD_REPORT.md
+
+Respeta la arquitectura existente organizada por funcionalidad.
+
+No agregues dependencias nuevas salvo que exista una necesidad técnica real y directamente relacionada con esta fase.
+
+==================================================
+3. MODELO ACTIVITY
+==================================================
+
+Crea:
+
+src/main/java/com/trycore/evm/activity/entity/Activity.java
+
+La entidad debe tener únicamente estos campos:
+
+- id: Long
+- project: Project
+- name: String
+- bac: BigDecimal
+- plannedProgressPercentage: BigDecimal
+- actualProgressPercentage: BigDecimal
+- actualCost: BigDecimal
+- createdAt: Instant
+- updatedAt: Instant
+
+Relación:
+
+- Muchas actividades pertenecen a un proyecto.
+- Usa @ManyToOne(fetch = FetchType.LAZY, optional = false).
+- Usa @JoinColumn(name = "project_id", nullable = false).
+- No agregues todavía una colección de actividades dentro de Project si no es necesaria.
+- No uses cascadas JPA desde Activity hacia Project.
+- Una actividad nunca puede cambiar de proyecto durante una actualización.
+
+Configuración:
+
+- Tabla: activities.
+- id generado mediante GenerationType.IDENTITY.
+- Usa jakarta.persistence.
+- No uses borrado lógico.
+
+Restricciones:
+
+name:
+- obligatorio
+- máximo 120 caracteres
+- se debe almacenar sin espacios al inicio o al final
+
+bac:
+- obligatorio
+- BigDecimal
+- mayor que cero
+- precisión de base de datos: NUMERIC(19,2)
+
+plannedProgressPercentage:
+- obligatorio
+- BigDecimal
+- entre 0.00 y 100.00
+- precisión de base de datos: NUMERIC(5,2)
+
+actualProgressPercentage:
+- obligatorio
+- BigDecimal
+- entre 0.00 y 100.00
+- precisión de base de datos: NUMERIC(5,2)
+
+actualCost:
+- obligatorio
+- BigDecimal
+- mayor o igual que cero
+- precisión de base de datos: NUMERIC(19,2)
+
+createdAt:
+- asignado automáticamente al crear
+- no actualizable
+- UTC
+
+updatedAt:
+- asignado automáticamente al crear
+- actualizado mediante @PreUpdate
+- UTC
+
+Usa @PrePersist y @PreUpdate siguiendo el patrón ya utilizado en Project.
+
+No uses double ni float para dinero, porcentajes o cálculos.
+
+No agregues campos no solicitados como:
+
+- description
+- status
+- weight
+- startDate
+- endDate
+- plannedValue
+- earnedValue
+- costVariance
+- scheduleVariance
+- cpi
+- spi
+- eac
+- vac
+
+Los indicadores EVM no deben almacenarse en la tabla.
+
+==================================================
+4. MIGRACIÓN FLYWAY V2
+==================================================
+
+Crea:
+
+src/main/resources/db/migration/V2__create_activities_table.sql
+
+Debe crear la tabla activities con:
+
+- id BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY
+- project_id BIGINT NOT NULL
+- name VARCHAR(120) NOT NULL
+- bac NUMERIC(19,2) NOT NULL
+- planned_progress_percentage NUMERIC(5,2) NOT NULL
+- actual_progress_percentage NUMERIC(5,2) NOT NULL
+- actual_cost NUMERIC(19,2) NOT NULL
+- created_at TIMESTAMP WITH TIME ZONE NOT NULL
+- updated_at TIMESTAMP WITH TIME ZONE NOT NULL
+
+Agrega:
+
+- Foreign key project_id → projects(id).
+- ON DELETE CASCADE para que al eliminar un proyecto se eliminen sus actividades.
+- Índice sobre project_id.
+- Restricción CHECK para bac > 0.
+- Restricción CHECK para planned_progress_percentage entre 0 y 100.
+- Restricción CHECK para actual_progress_percentage entre 0 y 100.
+- Restricción CHECK para actual_cost >= 0.
+
+La migración debe ser compatible con:
+
+- PostgreSQL.
+- H2 en modo PostgreSQL.
+
+No modifiques V1.
+
+No uses schema.sql ni data.sql.
+
+Mantén:
+
+spring.jpa.hibernate.ddl-auto: validate
+
+No insertes datos de prueba en la migración.
+
+==================================================
+5. DTO DE ACTIVIDAD
+==================================================
+
+Crea:
+
+src/main/java/com/trycore/evm/activity/dto/ActivityCreateRequest.java
+src/main/java/com/trycore/evm/activity/dto/ActivityUpdateRequest.java
+src/main/java/com/trycore/evm/activity/dto/ActivityResponse.java
+
+Utiliza Java records cuando sea apropiado.
+
+ActivityCreateRequest:
+
+- name
+- bac
+- plannedProgressPercentage
+- actualProgressPercentage
+- actualCost
+
+ActivityUpdateRequest:
+
+- name
+- bac
+- plannedProgressPercentage
+- actualProgressPercentage
+- actualCost
+
+ActivityResponse:
+
+- id
+- projectId
+- name
+- bac
+- plannedProgressPercentage
+- actualProgressPercentage
+- actualCost
+- createdAt
+- updatedAt
+
+No recibas projectId dentro del body. El proyecto se obtiene desde la ruta.
+
+Validaciones:
+
+name:
+- @NotBlank
+- @Size(max = 120)
+
+bac:
+- @NotNull
+- @DecimalMin(value = "0.01")
+- @Digits(integer = 17, fraction = 2)
+
+plannedProgressPercentage:
+- @NotNull
+- @DecimalMin(value = "0.00")
+- @DecimalMax(value = "100.00")
+- @Digits(integer = 3, fraction = 2)
+
+actualProgressPercentage:
+- @NotNull
+- @DecimalMin(value = "0.00")
+- @DecimalMax(value = "100.00")
+- @Digits(integer = 3, fraction = 2)
+
+actualCost:
+- @NotNull
+- @DecimalMin(value = "0.00")
+- @Digits(integer = 17, fraction = 2)
+
+Usa mensajes de validación claros y consistentes.
+
+No expongas directamente la entidad JPA.
+
+==================================================
+6. MAPPER
+==================================================
+
+Crea:
+
+src/main/java/com/trycore/evm/activity/mapper/ActivityMapper.java
+
+Debe implementar:
+
+- Activity toEntity(ActivityCreateRequest request, Project project)
+- void updateEntity(ActivityUpdateRequest request, Activity activity)
+- ActivityResponse toResponse(Activity activity)
+
+Reglas:
+
+- No agregues MapStruct.
+- Aplica strip al nombre.
+- No modifica id.
+- No modifica project durante update.
+- No modifica createdAt.
+- No genera fechas.
+- No realiza cálculos EVM.
+- No consulta repositorios.
+- No maneja HTTP.
+
+==================================================
+7. REPOSITORIO
+==================================================
+
+Crea:
+
+src/main/java/com/trycore/evm/activity/repository/ActivityRepository.java
+
+Debe extender:
+
+JpaRepository<Activity, Long>
+
+Agrega únicamente los métodos necesarios:
+
+- List<Activity> findAllByProjectIdOrderByIdAsc(Long projectId)
+- Optional<Activity> findByIdAndProjectId(Long activityId, Long projectId)
+
+No agregues:
+
+- búsquedas por nombre
+- paginación
+- Specifications
+- consultas nativas innecesarias
+- cálculos agregados
+- consultas EVM
+
+==================================================
+8. EXCEPCIÓN ACTIVITY_NOT_FOUND
+==================================================
+
+Crea:
+
+src/main/java/com/trycore/evm/activity/exception/ActivityNotFoundException.java
+
+Debe recibir:
+
+- projectId
+- activityId
+
+Mensaje esperado:
+
+Activity with id 10 was not found in project 3
+
+Actualiza GlobalExceptionHandler para devolver:
+
+- HTTP 404
+- error: ACTIVITY_NOT_FOUND
+- mensaje de la excepción
+- path
+- timestamp
+- validationErrors vacío o null según el contrato actual
+
+Conserva el manejo existente de PROJECT_NOT_FOUND y de los demás errores.
+
+No expongas stack traces ni detalles internos.
+
+==================================================
+9. SERVICIO DE ACTIVIDADES
+==================================================
+
+Crea:
+
+src/main/java/com/trycore/evm/activity/service/ActivityService.java
+
+Usa una clase concreta. No crees una interfaz y una implementación si solo existirá una implementación.
+
+Debe implementar:
+
+ActivityResponse create(Long projectId, ActivityCreateRequest request)
+
+List<ActivityResponse> findAll(Long projectId)
+
+ActivityResponse findById(Long projectId, Long activityId)
+
+ActivityResponse update(
+    Long projectId,
+    Long activityId,
+    ActivityUpdateRequest request
+)
+
+void delete(Long projectId, Long activityId)
+
+Reglas:
+
+1. Inyecta ProjectRepository para validar que el proyecto existe.
+
+2. Cuando el proyecto no exista:
+   - lanza ProjectNotFoundException.
+
+3. findAll debe:
+   - validar primero que el proyecto existe.
+   - devolver lista vacía cuando el proyecto existe pero no tiene actividades.
+   - ordenar por id ascendente.
+
+4. Para consultar, actualizar o eliminar una actividad:
+   - usa findByIdAndProjectId.
+   - si la actividad no pertenece al proyecto indicado, responde como no encontrada.
+   - lanza ActivityNotFoundException.
+
+5. Usa:
+   - @Transactional para create, update y delete.
+   - @Transactional(readOnly = true) para findAll y findById.
+
+6. create debe:
+   - obtener el Project existente.
+   - asignarlo a la nueva Activity.
+   - guardar la actividad.
+   - devolver ActivityResponse.
+
+7. update debe:
+   - modificar la entidad existente.
+   - conservar id, project y createdAt.
+   - usar saveAndFlush para garantizar que @PreUpdate se ejecute antes de construir ActivityResponse.
+
+8. delete debe validar que la actividad pertenezca al proyecto.
+
+9. No captures Exception de forma genérica.
+
+10. No realices cálculos EVM.
+
+11. No agregues reglas de nombres únicos.
+
+==================================================
+10. CONTROLADOR REST
+==================================================
+
+Crea:
+
+src/main/java/com/trycore/evm/activity/controller/ActivityController.java
+
+Ruta base:
+
+/api/projects/{projectId}/activities
+
+Endpoints:
+
+--------------------------------------------------
+POST /api/projects/{projectId}/activities
+--------------------------------------------------
+
+- Recibe ActivityCreateRequest.
+- Usa @Valid.
+- Retorna HTTP 201 Created.
+- Retorna ActivityResponse.
+- Header Location:
+
+/api/projects/{projectId}/activities/{activityId}
+
+--------------------------------------------------
+GET /api/projects/{projectId}/activities
+--------------------------------------------------
+
+- Retorna HTTP 200.
+- Retorna List<ActivityResponse>.
+- Devuelve lista vacía si el proyecto existe pero no tiene actividades.
+- Retorna 404 si el proyecto no existe.
+
+--------------------------------------------------
+GET /api/projects/{projectId}/activities/{activityId}
+--------------------------------------------------
+
+- Retorna HTTP 200 cuando existe y pertenece al proyecto.
+- Retorna ActivityResponse.
+- Retorna 404 ACTIVITY_NOT_FOUND cuando no existe o pertenece a otro proyecto.
+
+--------------------------------------------------
+PUT /api/projects/{projectId}/activities/{activityId}
+--------------------------------------------------
+
+- Recibe ActivityUpdateRequest.
+- Usa @Valid.
+- Retorna HTTP 200.
+- Retorna ActivityResponse.
+- Conserva projectId, id y createdAt.
+- updatedAt debe cambiar.
+- Retorna 404 cuando corresponda.
+
+--------------------------------------------------
+DELETE /api/projects/{projectId}/activities/{activityId}
+--------------------------------------------------
+
+- Retorna HTTP 204 No Content.
+- No retorna body.
+- Retorna 404 cuando corresponda.
+
+Reglas:
+
+- Sin lógica de negocio.
+- Sin acceso directo a repositorios.
+- Sin entidades JPA en respuestas.
+- Sin captura local de excepciones.
+- Sin envoltura genérica para respuestas exitosas.
+- Usa ResponseEntity únicamente cuando sea necesario.
+
+==================================================
+11. PRUEBAS UNITARIAS
+==================================================
+
+Crea:
+
+src/test/java/com/trycore/evm/activity/service/ActivityServiceTest.java
+
+Usa:
+
+- JUnit 5.
+- Mockito.
+- MockitoExtension.
+- Sin levantar Spring.
+
+Cubre como mínimo:
+
+1. Crear actividad en un proyecto existente.
+2. Crear actividad cuando el proyecto no existe.
+3. Verificar la asignación correcta del proyecto.
+4. Consultar todas las actividades.
+5. Consultar lista vacía de un proyecto existente.
+6. Consultar actividades cuando el proyecto no existe.
+7. Consultar actividad existente.
+8. Consultar actividad inexistente.
+9. Consultar actividad usando un projectId diferente.
+10. Actualizar actividad existente.
+11. Actualizar conserva id.
+12. Actualizar conserva project.
+13. Actualizar conserva createdAt.
+14. Actualizar usa saveAndFlush.
+15. Actualizar actividad inexistente.
+16. Eliminar actividad existente.
+17. Eliminar actividad inexistente.
+18. Verificar que no se guarda cuando el proyecto no existe.
+19. Verificar que no se elimina una actividad de otro proyecto.
+20. Verificar interacciones con ambos repositorios.
+
+No hagas pruebas que solamente verifiquen que un resultado no sea null.
+
+==================================================
+12. PRUEBAS DE INTEGRACIÓN
+==================================================
+
+Crea:
+
+src/test/java/com/trycore/evm/activity/controller/ActivityControllerIntegrationTest.java
+
+Usa:
+
+- Spring Boot Test.
+- MockMvc.
+- H2.
+- perfil test.
+- Flyway.
+- ObjectMapper para construir o leer JSON cuando facilite las pruebas.
+
+Debe cubrir como mínimo:
+
+1. POST retorna 201.
+2. POST retorna Location correcta.
+3. POST devuelve projectId correcto.
+4. POST para proyecto inexistente retorna 404 PROJECT_NOT_FOUND.
+5. GET lista retorna 200.
+6. GET lista vacía para proyecto existente.
+7. GET lista para proyecto inexistente retorna 404.
+8. GET actividad retorna 200.
+9. GET actividad inexistente retorna 404 ACTIVITY_NOT_FOUND.
+10. GET actividad desde otro proyecto retorna 404.
+11. PUT retorna 200.
+12. PUT conserva id.
+13. PUT conserva projectId.
+14. PUT conserva createdAt.
+15. PUT cambia updatedAt en el JSON retornado.
+16. PUT cambia updatedAt en base de datos.
+17. PUT actividad inexistente retorna 404.
+18. PUT desde otro proyecto retorna 404.
+19. DELETE retorna 204.
+20. DELETE elimina realmente la actividad.
+21. DELETE actividad inexistente retorna 404.
+22. DELETE desde otro proyecto retorna 404.
+23. Nombre vacío retorna 400.
+24. Nombre solo con espacios retorna 400.
+25. Nombre mayor de 120 retorna 400.
+26. BAC null retorna 400.
+27. BAC igual a cero retorna 400.
+28. BAC negativo retorna 400.
+29. Porcentaje planificado menor que cero retorna 400.
+30. Porcentaje planificado mayor que 100 retorna 400.
+31. Porcentaje real menor que cero retorna 400.
+32. Porcentaje real mayor que 100 retorna 400.
+33. Actual cost null retorna 400.
+34. Actual cost negativo retorna 400.
+35. Valores con más de dos decimales retornan 400 cuando aplique.
+36. Verificar contrato ApiErrorResponse para 400.
+37. Verificar contrato ACTIVITY_NOT_FOUND.
+38. Verificar que la respuesta expone únicamente los campos de ActivityResponse.
+39. Verificar orden por id ascendente.
+40. Verificar que al eliminar un Project sus Activities se eliminan mediante ON DELETE CASCADE.
+
+Las pruebas deben ser independientes y no depender del orden.
+
+Limpia los datos de manera confiable en @BeforeEach:
+
+1. ActivityRepository.deleteAll().
+2. ProjectRepository.deleteAll().
+
+No uses PostgreSQL externo para las pruebas automatizadas.
+
+Flyway debe aplicar V1 y V2.
+
+Hibernate debe validar el esquema.
+
+==================================================
+13. MANEJO DE BIGDECIMAL
+==================================================
+
+Verifica expresamente:
+
+- No usar double o float.
+- No convertir BigDecimal a double.
+- No comparar BigDecimal con ==.
+- No calcular todavía indicadores.
+- Los DTO aceptan números JSON.
+- La persistencia conserva dos decimales.
+- Las pruebas comparan BigDecimal mediante compareTo o AssertJ isEqualByComparingTo cuando sea necesario.
+
+No impongas redondeos silenciosos a entradas inválidas.
+
+Si un valor tiene más decimales de los permitidos, debe fallar validación en vez de redondearse automáticamente.
+
+==================================================
+14. VALIDACIÓN MANUAL OPCIONAL
+==================================================
+
+Si Docker está disponible:
+
+docker compose up -d
+docker compose ps
+.\gradlew.bat bootRun
+
+Prueba:
+
+GET /actuator/health
+
+POST /api/projects
+
+POST /api/projects/{projectId}/activities
+
+GET /api/projects/{projectId}/activities
+
+Si Docker no está disponible:
+
+- no bloquees la fase.
+- registra el pendiente.
+- no inventes resultados.
+- valida con H2 y las pruebas automatizadas.
+
+==================================================
+15. CALIDAD
+==================================================
+
+Verifica:
+
+- Sin TODO.
+- Sin FIXME.
+- Sin código comentado.
+- Sin imports sin uso.
+- Sin clases vacías.
+- Sin lógica de negocio en el controlador.
+- Sin entidades expuestas.
+- Sin acceso directo al repositorio desde el controlador.
+- Sin duplicaciones innecesarias.
+- Sin dependencias nuevas innecesarias.
+- Sin cálculos EVM.
+- Sin campos adicionales.
+
+No agregues abstracciones solo para aparentar arquitectura.
+
+==================================================
+16. VALIDACIÓN FINAL
+==================================================
+
+Ejecuta:
+
+.\gradlew.bat clean test
+
+Después:
+
+.\gradlew.bat clean build
+
+Confirma:
+
+- Todas las pruebas pasan.
+- Flyway aplica V1 y V2.
+- Hibernate valida el esquema.
+- El JAR se genera.
+- No se deshabilitaron pruebas.
+- ddl-auto continúa en validate.
+- No se implementó nada fuera del alcance.
+
+Registra:
+
+- Cantidad total de pruebas.
+- Pruebas exitosas.
+- Pruebas fallidas.
+- Duración de clean test.
+- Duración de clean build.
+
+==================================================
+17. DOCUMENTACIÓN
+==================================================
+
+Actualiza README.md con:
+
+- Modelo Activity.
+- Relación Project–Activity.
+- Endpoints de actividades.
+- Ejemplos de request y response.
+- Validaciones.
+- Migración V2.
+- Estado actual del proyecto.
+- Funcionalidades pendientes.
+
+Actualiza docs/ARCHITECTURE.md con:
+
+- Estructura real del módulo activity.
+- Relación ManyToOne.
+- Flujo Controller → Service → Repository.
+- Uso de DTO y mapper.
+- Validación de pertenencia de la actividad al proyecto.
+- Uso de BigDecimal.
+- Motivo para no almacenar métricas EVM.
+- Estrategia ON DELETE CASCADE.
+
+No documentes EVM o Dashboard como implementados.
+
+==================================================
+18. AI_PROCESS.md
+==================================================
+
+Registra este prompt completo y textual como el siguiente prompt cronológico.
+
+Incluye:
+
+- Número.
+- Fecha.
+- Herramienta.
+- Objetivo.
+- Texto exacto.
+- Resultado.
+- Decisiones tomadas.
+
+No resumas ni parafrasees el prompt.
+
+No inventes decisiones donde no se siguió a la IA.
+
+==================================================
+19. REPORTE DE FASE
+==================================================
+
+Crea:
+
+ACTIVITY_CRUD_REPORT.md
+
+Debe incluir:
+
+- Estado inicial.
+- Rama utilizada.
+- Commit base.
+- Archivos creados.
+- Archivos modificados.
+- Entidad Activity.
+- Relación con Project.
+- DTO.
+- Mapper.
+- Repositorio.
+- Servicio.
+- Controlador.
+- ActivityNotFoundException.
+- Cambio en GlobalExceptionHandler.
+- Migración V2.
+- Restricciones SQL.
+- Endpoints.
+- Validaciones.
+- Pruebas unitarias.
+- Pruebas de integración.
+- Resultado exacto de clean test.
+- Resultado exacto de clean build.
+- Cantidad total de pruebas.
+- Validación con PostgreSQL o pendiente real.
+- Problemas encontrados.
+- Soluciones aplicadas.
+- Decisiones técnicas.
+- Funcionalidades no implementadas.
+- Próximo paso recomendado.
+
+==================================================
+20. GIT Y COMMIT
+==================================================
+
+Al terminar:
+
+1. Ejecuta:
+
+git status
+git diff
+git diff --staged
+
+2. Revisa todos los cambios.
+
+3. Crea un commit con el mensaje:
+
+Add activity management CRUD
+
+4. Ejecuta:
+
+git status
+git log --oneline --decorate -10
+
+5. El working tree debe quedar limpio.
+
+6. Haz push únicamente a:
+
+feature/activity-crud
+
+Comando:
+
+git push origin feature/activity-crud
+
+No hagas:
+
+- merge hacia develop
+- merge hacia main
+- rebase
+- force push
+- eliminación de ramas
+- creación automática de Pull Request
+
+==================================================
+21. RESPUESTA FINAL
+==================================================
+
+Al terminar informa:
+
+1. Resumen de lo implementado.
+2. Árbol del módulo activity.
+3. Relación con Project.
+4. Contrato de endpoints.
+5. Migración V2.
+6. Validaciones.
+7. Pruebas unitarias.
+8. Pruebas de integración.
+9. Resultado exacto de clean test.
+10. Resultado exacto de clean build.
+11. Cantidad total de pruebas.
+12. Rama actual.
+13. Commit creado.
+14. Estado del push.
+15. Documentación actualizada.
+16. Errores o pendientes.
+17. Confirmación explícita de que no se implementaron todavía:
+
+- EvmCalculator.
+- PV.
+- EV.
+- CV.
+- SV.
+- CPI.
+- SPI.
+- EAC.
+- VAC.
+- Dashboard.
+- Frontend.
+- Swagger/OpenAPI.
+- JaCoCo.
+
+No continúes automáticamente con otra fase.
+```
+
+- **Resultado de la interacción:** se validó el estado inicial (rama
+  `feature/activity-crud` limpia, con el módulo `project` y la migración `V1`
+  disponibles tras integrar el CRUD de proyectos; baseline de 29 pruebas en
+  verde). Se creó el módulo `activity` completo: entidad `Activity`
+  (`@ManyToOne(fetch = LAZY, optional = false)` sobre `project_id`, campos
+  `BigDecimal` con precisión `19,2`/`5,2`, marcas de tiempo por
+  `@PrePersist`/`@PreUpdate` en UTC), migración
+  `V2__create_activities_table.sql` (FK `ON DELETE CASCADE`, índice sobre
+  `project_id` y restricciones `CHECK`), DTOs (`ActivityCreateRequest`,
+  `ActivityUpdateRequest`, `ActivityResponse`) con Bean Validation,
+  `ActivityMapper`, `ActivityRepository` (`findAllByProjectIdOrderByIdAsc` y
+  `findByIdAndProjectId`), `ActivityService` (validación de proyecto y
+  pertenencia, `saveAndFlush` en `update`), `ActivityController` con rutas
+  anidadas `/api/projects/{projectId}/activities` y `ActivityNotFoundException`
+  traducida a `404 ACTIVITY_NOT_FOUND` en `GlobalExceptionHandler` (se conservó
+  `PROJECT_NOT_FOUND`). Se añadieron 15 pruebas unitarias (`ActivityServiceTest`
+  con Mockito) y 32 de integración (`ActivityControllerIntegrationTest` con
+  `@SpringBootTest` + `MockMvc` + H2). `clean test` y `clean build` finalizaron
+  con `BUILD SUCCESSFUL` con un total de 76 pruebas, todas exitosas. El commit
+  `Add activity management CRUD` se envió a `feature/activity-crud` sin merge ni
+  Pull Request.
+- **Decisiones tomadas después de revisar el resultado:**
+  - Los indicadores EVM (PV, EV, CV, SV, CPI, SPI, EAC, VAC) no se almacenan; la
+    actividad guarda solo los insumos y el cálculo se hará en el módulo `evm` en
+    una fase posterior.
+  - La cascada de borrado se resolvió en la base de datos (`ON DELETE CASCADE`)
+    en lugar de cascadas JPA, manteniendo `Activity` desacoplada del ciclo de
+    vida de `Project` en el código.
+  - `ActivityService` inyecta tanto `ProjectRepository` como `ActivityRepository`;
+    las operaciones sobre una actividad usan `findByIdAndProjectId` para
+    garantizar la pertenencia y devolver `404 ACTIVITY_NOT_FOUND` cuando
+    corresponde.
+  - La validación de PostgreSQL con Docker quedó pendiente porque el daemon de
+    Docker no estaba disponible; la fase se validó con H2 en modo PostgreSQL
+    (Flyway aplica `V1` y `V2`), sin fabricar resultados.
 
 ## Cómo aprendí Earned Value Management
 

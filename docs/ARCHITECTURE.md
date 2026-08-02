@@ -42,8 +42,8 @@ src/main/java/com/trycore/evm/
 ```
 
 > En esta fase, además de las clases compartidas (`shared/exception`,
-> `shared/response`), está completamente poblado el módulo `project`. Las
-> carpetas `activity`, `evm` y `dashboard` siguen representando la estructura
+> `shared/response`), están completamente poblados los módulos `project` y
+> `activity`. Las carpetas `evm` y `dashboard` siguen representando la estructura
 > objetivo y se irán poblando con cada módulo funcional. No se crean clases
 > vacías ni marcadores de carpeta.
 
@@ -114,6 +114,120 @@ src/main/java/com/trycore/evm/project/
 - `project.mapper` → `project.entity`, `project.dto`.
 - `shared.exception.GlobalExceptionHandler` → `project.exception` (para traducir
   `ProjectNotFoundException` al contrato REST común).
+
+## Módulo `activity` (implementado)
+
+Estructura real del módulo:
+
+```
+src/main/java/com/trycore/evm/activity/
+├── controller/
+│   └── ActivityController.java
+├── dto/
+│   ├── ActivityCreateRequest.java
+│   ├── ActivityUpdateRequest.java
+│   └── ActivityResponse.java
+├── entity/
+│   └── Activity.java
+├── exception/
+│   └── ActivityNotFoundException.java
+├── mapper/
+│   └── ActivityMapper.java
+├── repository/
+│   └── ActivityRepository.java
+└── service/
+    └── ActivityService.java
+```
+
+### Relación `Activity` → `Project` (`ManyToOne`)
+
+- Una actividad pertenece a un único proyecto mediante `@ManyToOne(optional =
+  false)` con `@JoinColumn(name = "project_id")` y carga perezosa (`LAZY`).
+- El proyecto es el propietario conceptual de sus actividades. Una actividad
+  **no** cambia de proyecto durante su ciclo de vida: en las actualizaciones se
+  preservan `id`, `project` y `createdAt`.
+- No existe cascada JPA desde `Activity` hacia `Project`; la creación de una
+  actividad exige un proyecto ya existente.
+- Todas las rutas son anidadas bajo el proyecto
+  (`/api/projects/{projectId}/activities`), lo que refuerza la pertenencia.
+
+### Flujo Controller → Service → Repository
+
+1. **`ActivityController`** expone `/api/projects/{projectId}/activities`, valida
+   la entrada con `@Valid` y delega en `ActivityService`. Usa `ResponseEntity`
+   solo para fijar el header `Location` (POST) o un estado explícito (`204` en
+   DELETE). No accede a repositorios ni contiene reglas de negocio.
+2. **`ActivityService`** concentra la lógica y las reglas transaccionales.
+   Inyecta `ProjectRepository` (para validar la existencia del proyecto) y
+   `ActivityRepository`. Lanza `ProjectNotFoundException` cuando el proyecto no
+   existe (crear/listar) y `ActivityNotFoundException` cuando la actividad no
+   existe o no pertenece al proyecto indicado.
+3. **`ActivityRepository`** extiende `JpaRepository<Activity, Long>` y añade
+   solo dos consultas derivadas: `findAllByProjectIdOrderByIdAsc` y
+   `findByIdAndProjectId`, que garantizan que las operaciones queden acotadas al
+   proyecto de la ruta.
+
+### Validación de pertenencia actividad–proyecto
+
+- Consultar, actualizar o eliminar una actividad usa
+  `findByIdAndProjectId(activityId, projectId)`. Si la actividad no existe o
+  pertenece a otro proyecto, se responde `404 ACTIVITY_NOT_FOUND`; nunca se
+  filtra ni se modifica la actividad de otro proyecto.
+- Crear y listar validan primero la existencia del proyecto; si no existe, se
+  responde `404 PROJECT_NOT_FOUND`.
+
+### Uso de DTO y responsabilidad del mapper
+
+- La API expone únicamente DTOs (`ActivityCreateRequest`,
+  `ActivityUpdateRequest`, `ActivityResponse`); la entidad JPA nunca se
+  serializa. `projectId` se expone en `ActivityResponse` pero **no** se recibe
+  en el cuerpo: proviene de la ruta.
+- **`ActivityMapper`** traduce entre DTO y entidad (`toEntity`, `updateEntity`,
+  `toResponse`), aplica `trim` a `name`, obtiene `projectId` desde
+  `activity.getProject().getId()`, no consulta repositorios, no contiene lógica
+  HTTP, no asigna `id` y no modifica `project`, `createdAt` ni `updatedAt`.
+
+### Uso de `BigDecimal`
+
+- `bac`, `plannedProgressPercentage`, `actualProgressPercentage` y `actualCost`
+  usan `BigDecimal` (nunca `double`/`float`) para preservar la precisión
+  monetaria y porcentual. Las validaciones (`@DecimalMin`, `@DecimalMax`,
+  `@Digits`) rechazan valores fuera de rango o con más de dos decimales, y en
+  las pruebas las comparaciones usan `compareTo` / `isEqualByComparingTo`.
+
+### Por qué no se almacenan métricas EVM
+
+- La actividad guarda únicamente los **insumos** (`bac`, porcentajes de avance
+  planificado y real, costo real). Los indicadores EVM (PV, EV, CV, SV, CPI,
+  SPI, EAC, VAC, etc.) son **valores derivados**: se calcularán a demanda en el
+  módulo `evm` en una fase posterior. Almacenarlos ahora introduciría datos
+  redundantes y riesgo de inconsistencia. Esta fase implementa exclusivamente el
+  CRUD de actividades.
+
+### Estrategia `ON DELETE CASCADE`
+
+- La migración `V2` define la llave foránea `project_id` con `ON DELETE CASCADE`:
+  al eliminar un proyecto, la base de datos elimina automáticamente sus
+  actividades, evitando registros huérfanos. La cascada se resuelve en la base
+  de datos (no vía JPA), lo que mantiene la entidad `Activity` desacoplada del
+  ciclo de vida de `Project` en el código.
+
+### Manejo de `ActivityNotFoundException`
+
+- La lanza `ActivityService` cuando una actividad no existe o no pertenece al
+  proyecto. `GlobalExceptionHandler` la traduce a `404` con
+  `error = ACTIVITY_NOT_FOUND` y el mensaje de la excepción, conservando el
+  manejo existente de `PROJECT_NOT_FOUND`.
+
+### Dependencias entre paquetes del módulo
+
+- `activity.controller` → `activity.service`, `activity.dto`.
+- `activity.service` → `activity.repository`, `activity.mapper`,
+  `activity.entity`, `activity.dto`, `activity.exception`, `project.repository`,
+  `project.entity`, `project.exception`.
+- `activity.mapper` → `activity.entity`, `activity.dto`, `project.entity`.
+- `shared.exception.GlobalExceptionHandler` → `activity.exception` (para
+  traducir `ActivityNotFoundException` al contrato REST común).
 
 ## Responsabilidad de cada componente
 

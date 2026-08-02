@@ -13,6 +13,7 @@ import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 
+import com.trycore.evm.activity.exception.ActivityNotFoundException;
 import com.trycore.evm.project.exception.ProjectNotFoundException;
 import com.trycore.evm.shared.response.ApiErrorResponse;
 
@@ -55,6 +56,12 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ApiErrorResponse> handleProjectNotFound(
             ProjectNotFoundException ex, HttpServletRequest request) {
         return build(HttpStatus.NOT_FOUND, "PROJECT_NOT_FOUND", ex.getMessage(), request, null);
+    }
+
+    @ExceptionHandler(ActivityNotFoundException.class)
+    public ResponseEntity<ApiErrorResponse> handleActivityNotFound(
+            ActivityNotFoundException ex, HttpServletRequest request) {
+        return build(HttpStatus.NOT_FOUND, "ACTIVITY_NOT_FOUND", ex.getMessage(), request, null);
     }
 
     @ExceptionHandler(Exception.class)
