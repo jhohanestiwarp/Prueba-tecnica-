@@ -1,0 +1,22 @@
+services:
+  postgres:
+    image: postgres:17-alpine
+    container_name: evm-management-postgres
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-evm_management}
+      POSTGRES_USER: ${POSTGRES_USER:-evm_user}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-evm_password}
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - evm_postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-evm_user} -d ${POSTGRES_DB:-evm_management}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+volumes:
+  evm_postgres_data:
+    driver: local
