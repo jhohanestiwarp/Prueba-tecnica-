@@ -1299,6 +1299,74 @@ No continúes automáticamente con otra fase."
     `project.exception`, porque el prompt exige que el manejador global traduzca
     `ProjectNotFoundException`.
 
+### Revisión técnica posterior al Prompt 2
+
+- **Número:** 2.1 (revisión técnica)
+- **Fecha:** 2026-08-02
+- **Herramienta utilizada:** GitHub Copilot (agente en VS Code)
+- **Objetivo:** garantizar que la respuesta HTTP del `PUT` de proyectos incluya
+  el `updatedAt` recién generado por `@PreUpdate`, mediante `saveAndFlush`, y
+  ampliar la prueba de integración correspondiente, antes de crear el Pull
+  Request.
+- **Texto exacto del prompt:**
+
+```
+Antes de crear el Pull Request del CRUD de proyectos, realiza una corrección puntual en la rama feature/project-crud.
+
+Problema detectado:
+
+Project utiliza @PreUpdate para asignar updatedAt. En ProjectService.update se llama projectRepository.save(project) y acto seguido se convierte la entidad a ProjectResponse. Como @PreUpdate puede ejecutarse durante el flush de Hibernate, existe el riesgo de que la respuesta HTTP del PUT contenga el updatedAt anterior, aunque la base de datos sí quede actualizada.
+
+Realiza únicamente estos ajustes:
+
+1. Modifica ProjectService.update para garantizar que Hibernate ejecute @PreUpdate antes de construir ProjectResponse.
+2. Usa una solución sencilla y compatible con JpaRepository, preferiblemente saveAndFlush, sin agregar EntityManager ni dependencias nuevas.
+3. No modifiques createdAt manualmente.
+4. No generes updatedAt en el mapper.
+5. Conserva @PrePersist y @PreUpdate en Project.
+6. Amplía la prueba de integración updatePreservesIdAndCreatedAtAndChangesUpdatedAt para comprobar también el cuerpo JSON retornado por PUT:
+   - id se mantiene.
+   - createdAt retornado es igual al anterior.
+   - updatedAt retornado es posterior al anterior.
+7. No elimines la verificación posterior contra la base de datos.
+8. Ejecuta:
+   .\gradlew.bat clean test
+   .\gradlew.bat clean build
+9. Actualiza PROJECT_CRUD_REPORT.md indicando la corrección.
+10. Registra este prompt textualmente en AI_PROCESS.md como una revisión técnica posterior al Prompt 2.
+11. Crea un nuevo commit separado con el mensaje:
+   Ensure updated timestamp is returned after project update
+12. Haz push únicamente a feature/project-crud.
+13. No hagas merge ni crees Pull Request.
+14. No implementes Activity, EVM, Dashboard, Frontend, Swagger ni JaCoCo.
+
+Al final informa:
+- Archivos modificados.
+- Solución aplicada.
+- Prueba agregada o modificada.
+- Número total de pruebas.
+- Resultado de clean test.
+- Resultado de clean build.
+- Commit creado.
+- Estado del push.
+```
+
+- **Resultado de la interacción:** en `ProjectService.update` se reemplazó
+  `save` por `saveAndFlush`, forzando el flush (y por tanto `@PreUpdate`) antes
+  de construir `ProjectResponse`. Se amplió la prueba de integración
+  `updatePreservesIdAndCreatedAtAndChangesUpdatedAt` para verificar el cuerpo
+  JSON retornado por el `PUT` (`id` conservado, `createdAt` igual al anterior,
+  `updatedAt` posterior al anterior), manteniendo la verificación posterior
+  contra la base de datos. Se ajustó la prueba unitaria
+  `updateModifiesExistingProjectPreservingIdAndCreatedAt` para simular y
+  verificar `saveAndFlush`. `clean test` y `clean build` finalizaron con
+  `BUILD SUCCESSFUL`; el total se mantiene en 29 pruebas, todas exitosas.
+- **Decisiones tomadas después de revisar el resultado:**
+  - No se introdujo `EntityManager` ni dependencias nuevas; `saveAndFlush` de
+    `JpaRepository` es suficiente.
+  - No se modificó `createdAt` manualmente ni se generó `updatedAt` en el
+    mapper; se conservaron `@PrePersist` y `@PreUpdate` en `Project`.
+
 ## Cómo aprendí Earned Value Management
 
 _Pendiente._ Se documentará al iniciar la implementación del dominio EVM.

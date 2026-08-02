@@ -126,13 +126,13 @@ class ProjectServiceTest {
     void updateModifiesExistingProjectPreservingIdAndCreatedAt() {
         Project existing = project(5L, "Old name", "old", LocalDate.of(2025, 1, 1), CREATED_AT, CREATED_AT);
         when(projectRepository.findById(5L)).thenReturn(Optional.of(existing));
-        when(projectRepository.save(any(Project.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        when(projectRepository.saveAndFlush(any(Project.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
         ProjectUpdateRequest request = new ProjectUpdateRequest("  New name  ", "  new desc  ", CUT_OFF);
         ProjectResponse response = projectService.update(5L, request);
 
         ArgumentCaptor<Project> captor = ArgumentCaptor.forClass(Project.class);
-        verify(projectRepository).save(captor.capture());
+        verify(projectRepository).saveAndFlush(captor.capture());
         Project persisted = captor.getValue();
         assertThat(persisted).isSameAs(existing);
         assertThat(persisted.getId()).isEqualTo(5L);
@@ -158,6 +158,7 @@ class ProjectServiceTest {
                 .hasMessage("Project with id 42 was not found");
 
         verify(projectRepository).findById(42L);
+        verify(projectRepository, never()).saveAndFlush(any());
         verify(projectRepository, never()).save(any());
         verifyNoMoreInteractions(projectRepository);
     }

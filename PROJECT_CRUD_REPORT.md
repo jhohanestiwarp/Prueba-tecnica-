@@ -231,6 +231,29 @@ Flyway aplica `V1`, Hibernate valida el esquema, el proyecto compila y el JAR
   manejador global traduzca `ProjectNotFoundException`, según lo exige el
   alcance de la fase.
 
+## Revisión técnica posterior: `updatedAt` en la respuesta del PUT
+
+**Problema:** `Project` asigna `updatedAt` mediante `@PreUpdate`, que Hibernate
+ejecuta durante el flush. En `ProjectService.update` se llamaba a
+`projectRepository.save(project)` y a continuación se construía el
+`ProjectResponse`, por lo que existía el riesgo de que la respuesta HTTP del
+`PUT` devolviera el `updatedAt` anterior aunque la base de datos sí quedara
+actualizada.
+
+**Solución:** en `ProjectService.update` se reemplazó `save` por
+`saveAndFlush`, que fuerza el flush (y por tanto `@PreUpdate`) antes de mapear la
+entidad a `ProjectResponse`. No se agregó `EntityManager` ni dependencias
+nuevas; `createdAt` no se modifica manualmente; el mapper sigue sin generar
+`updatedAt`; y se conservan `@PrePersist` y `@PreUpdate` en `Project`.
+
+**Prueba:** se amplió `updatePreservesIdAndCreatedAtAndChangesUpdatedAt` para
+verificar también el cuerpo JSON retornado por el `PUT` (el `id` se mantiene, el
+`createdAt` retornado es igual al anterior y el `updatedAt` retornado es
+posterior al anterior), conservando la verificación posterior contra la base de
+datos. La prueba unitaria `updateModifiesExistingProjectPreservingIdAndCreatedAt`
+se ajustó para simular y verificar `saveAndFlush`. El total de pruebas se
+mantiene en 29 y `clean test` / `clean build` siguen en `BUILD SUCCESSFUL`.
+
 ## Validación con PostgreSQL
 
 **No se realizó.** El demonio de Docker no está disponible en el entorno

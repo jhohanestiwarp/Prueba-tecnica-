@@ -20,7 +20,9 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
 
+import com.jayway.jsonpath.JsonPath;
 import com.trycore.evm.project.entity.Project;
 import com.trycore.evm.project.repository.ProjectRepository;
 
@@ -127,10 +129,18 @@ class ProjectControllerIntegrationTest {
         Instant updatedAtBefore = beforeUpdate.getUpdatedAt();
         String body = json("Changed", "changed desc", CUT_OFF.toString());
 
-        mockMvc.perform(put("/api/projects/{id}", id)
+        MvcResult result = mockMvc.perform(put("/api/projects/{id}", id)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(body))
-                .andExpect(status().isOk());
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(id.intValue()))
+                .andReturn();
+
+        String responseBody = result.getResponse().getContentAsString();
+        Instant createdAtReturned = Instant.parse(JsonPath.read(responseBody, "$.createdAt"));
+        Instant updatedAtReturned = Instant.parse(JsonPath.read(responseBody, "$.updatedAt"));
+        assertThat(createdAtReturned).isEqualTo(createdAtBefore);
+        assertThat(updatedAtReturned).isAfter(updatedAtBefore);
 
         Project afterUpdate = projectRepository.findById(id).orElseThrow();
         assertThat(afterUpdate.getId()).isEqualTo(id);

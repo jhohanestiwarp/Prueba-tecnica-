@@ -48,7 +48,8 @@ public class ProjectService {
     public ProjectResponse update(Long id, ProjectUpdateRequest request) {
         Project project = getExisting(id);
         projectMapper.updateEntity(request, project);
-        Project saved = projectRepository.save(project);
+        // saveAndFlush forces @PreUpdate before mapping, so the response carries the new updatedAt.
+        Project saved = projectRepository.saveAndFlush(project);
         return projectMapper.toResponse(saved);
     }
 
