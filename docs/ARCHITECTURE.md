@@ -42,10 +42,8 @@ src/main/java/com/trycore/evm/
 ```
 
 > En esta fase, además de las clases compartidas (`shared/exception`,
-> `shared/response`), están completamente poblados los módulos `project` y
-> `activity`. Las carpetas `evm` y `dashboard` siguen representando la estructura
-> objetivo y se irán poblando con cada módulo funcional. No se crean clases
-> vacías ni marcadores de carpeta.
+> `shared/response`), están completamente poblados los módulos `project`,
+> `activity`, `evm` y `dashboard`. El backend está completo.
 
 ## Módulo `project` (implementado)
 
@@ -199,10 +197,93 @@ src/main/java/com/trycore/evm/activity/
 
 - La actividad guarda únicamente los **insumos** (`bac`, porcentajes de avance
   planificado y real, costo real). Los indicadores EVM (PV, EV, CV, SV, CPI,
-  SPI, EAC, VAC, etc.) son **valores derivados**: se calcularán a demanda en el
-  módulo `evm` en una fase posterior. Almacenarlos ahora introduciría datos
-  redundantes y riesgo de inconsistencia. Esta fase implementa exclusivamente el
-  CRUD de actividades.
+  SPI, EAC, VAC, etc.) son **valores derivados**: se calculan a demanda en el
+  módulo `evm`. Almacenarlos introduciría datos redundantes y riesgo de
+  inconsistencia cada vez que se actualizara una actividad.
+
+## Módulo `evm` (implementado)
+
+Contiene el motor de cálculo EVM. No posee entidades JPA ni migraciones; trabaja
+exclusivamente con objetos en memoria.
+
+```
+src/main/java/com/trycore/evm/evm/
+├── calculator/
+│   └── EvmCalculator.java
+├── dto/
+│   └── EvmMetricsResponse.java
+├── model/
+│   ├── CostStatus.java
+│   └── ScheduleStatus.java
+└── service/
+    └── EvmService.java
+```
+
+### Decisión: sin persistencia de métricas
+
+Las métricas EVM son **funciones puras de los insumos** de cada actividad.
+Persistirlas exigiría invalidarlas y recalcularlas cada vez que se modificara una
+actividad o su BAC, creando una fuente de verdad duplicada. El cálculo a demanda
+es instantáneo (BigDecimal, sin I/O) y elimina ese problema.
+
+### Estrategia de consolidación
+
+Para obtener las métricas de un proyecto completo, el servicio **suma** los
+valores absolutos (`BAC`, `PV`, `EV`, `AC`) de todas las actividades y luego
+deriva los índices a partir de esos totales. **Nunca** se promedian `CPI` ni
+`SPI`, porque el promedio de índices distorsiona el resultado cuando las
+actividades tienen distintos presupuestos.
+
+### Casos borde manejados
+
+| Situación           | Resultado                                                     |
+| ------------------- | ------------------------------------------------------------- |
+| `AC = 0`            | `CPI = null`, `EAC = null`, `VAC = null`, `costStatus = NOT_EVALUABLE` |
+| `PV = 0`            | `SPI = null`, `scheduleStatus = NOT_EVALUABLE`                |
+| `EV = 0, AC > 0`    | `CPI = 0.0000`, protección de división por cero en EAC        |
+| Sin actividades     | todos los campos en `0` o `null`, estados `NO_DATA`           |
+
+### Serialización de nulos
+
+La configuración global `jackson.default-property-inclusion: non_null` omite
+los campos nulos por defecto. Los DTOs `EvmMetricsResponse` y
+`ActivityEvmResponse` llevan `@JsonInclude(ALWAYS)` para que los índices nulos
+(p. ej. `"cpi": null`) se serialicen explícitamente, tal como lo especifica el
+contrato de la API.
+
+## Módulo `dashboard` (implementado)
+
+Agrega los resultados del módulo `evm` y los expone como un único endpoint.
+
+```
+src/main/java/com/trycore/evm/dashboard/
+├── controller/
+│   └── DashboardController.java
+├── dto/
+│   ├── ActivityEvmResponse.java
+│   └── ProjectDashboardResponse.java
+└── service/
+    └── DashboardService.java
+```
+
+### Flujo
+
+1. **`DashboardController`** delega sin lógica en `DashboardService`.
+2. **`DashboardService`** carga el proyecto (404 si no existe), carga las
+   actividades ordenadas por id, calcula métricas por actividad vía
+   `EvmService.calculateForActivity`, consolida el total con
+   `EvmService.consolidate` y devuelve `ProjectDashboardResponse`.
+3. El servicio accede directamente a `ProjectRepository` y `ActivityRepository`
+   (no a `ProjectService` ni `ActivityService`) para no acoplar módulos de
+   dominio a través de servicios de CRUD.
+
+### Dependencias entre módulos
+
+- `dashboard.service` → `project.repository`, `activity.repository`,
+  `evm.service`, `project.exception`.
+- `dashboard.controller` → `dashboard.service`, `dashboard.dto`.
+- `evm.service` → `evm.calculator`, `activity.entity`.
+- `evm` y `dashboard` no dependen de `project.service` ni de `activity.service`.
 
 ### Estrategia `ON DELETE CASCADE`
 

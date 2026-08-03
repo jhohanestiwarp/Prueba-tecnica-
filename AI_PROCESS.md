@@ -5,9 +5,8 @@
 - **Proyecto:** evm-management
 - **Objetivo:** aplicación de gestión de proyectos con indicadores Earned Value
   Management (EVM).
-- **Fase actual:** CRUD de proyectos y CRUD de actividades implementados sobre
-  la base técnica. Aún no se implementa el resto del dominio funcional (cálculo
-  EVM, dashboard, frontend).
+- **Fase actual:** backend completado (CRUD de proyectos, CRUD de actividades,
+  motor EVM, dashboard, Swagger, JaCoCo). Frontend pendiente.
 - **Stack:** Java 21, Spring Boot 4.1.0, PostgreSQL, Flyway, Gradle Wrapper.
 
 ## Herramientas de IA utilizadas
@@ -2329,25 +2328,124 @@ No continúes automáticamente con otra fase.
     Docker no estaba disponible; la fase se validó con H2 en modo PostgreSQL
     (Flyway aplica `V1` y `V2`), sin fabricar resultados.
 
+### Prompt 4
+
+- **Número:** 4
+- **Fecha:** 2026-08-03
+- **Herramienta utilizada:** GitHub Copilot (agente en VS Code)
+- **Objetivo:** completar íntegramente el backend: motor de cálculo EVM,
+  dashboard consolidado, Swagger/OpenAPI, JaCoCo, documentación actualizada y
+  push a `feature/backend-completion`.
+- **Texto exacto del prompt:**
+
+```
+Actúa como ingeniero senior Java y termina completamente el backend de la aplicación EVM en la rama feature/backend-completion.
+
+No trabajes por fases adicionales. Implementa todo lo pendiente del backend en esta misma ejecución, prueba todo, documenta, crea commits descriptivos y haz push a feature/backend-completion.
+
+NO implementes frontend.
+
+[...especificación de 14 secciones: EVM calculator/model/service,
+ActivityEvmResponse, consolidación, dashboard, pruebas, Swagger, JaCoCo,
+calidad, PostgreSQL, docs, validación final, git, respuesta final...]
+```
+
+- **Resultado de la interacción:** se implementó el motor de cálculo EVM
+  (`EvmCalculator`, `EvmService`, enums `CostStatus`/`ScheduleStatus`,
+  `EvmMetricsResponse`), el módulo `dashboard` (`DashboardService`,
+  `DashboardController`, `ProjectDashboardResponse`, `ActivityEvmResponse`), la
+  configuración OpenAPI (`OpenApiConfig`), anotaciones `@Tag`/`@Operation` en
+  los tres controladores, el plugin JaCoCo con verificación de cobertura ≥ 80 %,
+  pruebas unitarias (`EvmCalculatorTest`, `EvmServiceTest`) y pruebas de
+  integración (`DashboardControllerIntegrationTest`). `clean build` finalizó con
+  102 pruebas (0 fallos) y cobertura de líneas del 100 % en todas las capas de
+  negocio. Los commits descriptivos se enviaron a `feature/backend-completion`.
+- **Decisiones tomadas después de revisar el resultado:**
+  - Se añadió `@JsonInclude(ALWAYS)` en `EvmMetricsResponse` y
+    `ActivityEvmResponse` para que los índices nulos (`cpi`, `spi`, `eac`,
+    `vac`) se serialicen explícitamente como `null`, anulando el
+    `default-property-inclusion: non_null` global de Jackson y respetando el
+    contrato del dashboard.
+  - La consolidación de métricas suma `BAC`, `PV`, `EV`, `AC` y deriva los
+    índices desde los totales; nunca promedia `CPI`/`SPI` por actividad.
+  - La validación con PostgreSQL/Docker quedó pendiente (daemon Docker
+    inaccesible); se validó completamente con H2 en modo PostgreSQL.
+
 ## Cómo aprendí Earned Value Management
 
-_Pendiente._ Se documentará al iniciar la implementación del dominio EVM.
+EVM es una metodología de control de proyectos que combina alcance, cronograma
+y costo en un único conjunto de indicadores derivados de tres valores base:
+
+- **PV** (Planned Value): trabajo planificado expresado en dinero.
+- **EV** (Earned Value): trabajo realmente completado expresado en dinero.
+- **AC** (Actual Cost): costo real incurrido.
+
+A partir de esos tres valores se derivan CV, SV, CPI, SPI, EAC y VAC.
+
+Lo más importante que aprendí es que los indicadores EVM son **funciones
+matemáticas puras** de los insumos de cada actividad. Esto tiene una
+consecuencia de diseño directa: **no tienen que persistirse**. Cada vez que se
+solicitan se pueden recalcular en microsegundos con `BigDecimal`, eliminando el
+riesgo de datos cacheados inconsistentes.
+
+También aprendí que la consolidación de un proyecto **no** consiste en promediar
+los índices individuales (`CPI`, `SPI`) de cada actividad. Hay que sumar primero
+los valores absolutos (`BAC`, `PV`, `EV`, `AC`) y luego derivar los índices de
+esos totales; de lo contrario, una actividad pequeña e ineficiente tendría el
+mismo peso que una actividad grande y eficiente, distorsionando la métrica del
+proyecto completo.
 
 ## Validación de fórmulas
 
-_Pendiente._ Se validarán las fórmulas EVM (PV, EV, AC, CV, SV, CPI, SPI, EAC,
-ETC, VAC) cuando se implemente el `EvmCalculator`.
+Las fórmulas se validaron a tres niveles:
+
+1. **Pruebas unitarias de `EvmCalculatorTest`**: cada fórmula tiene su propio
+   test con valores calculados a mano (p. ej. `EV = 250 = 1000 × 25/100`,
+   `CPI = 250/300 = 0.8333`). Se verifican 2 decimales en montos y 4 en índices.
+
+2. **Pruebas unitarias de `EvmServiceTest`**: se verificó el ejemplo de 3
+   actividades sumando manualmente `BAC = 3500`, `PV = 1500`, `EV = 1300`,
+   `AC = 1200` y comparando `CPI = 1300/1200 = 1.0833`. Se incluyó el test
+   `consolidateDoesNotAverageIndices` que demuestra la diferencia entre promediar
+   índices individuales y derivarlos de los totales.
+
+3. **Pruebas de integración de `DashboardControllerIntegrationTest`**: datos
+   reales en H2 (PostgreSQL-mode), llamadas HTTP vía `MockMvc`, validación del
+   JSON de respuesta con `jsonPath`.
 
 ## Decisiones en las que no seguí a la IA
 
-_Pendiente._ Aún no se han presentado decisiones de este tipo en esta fase.
+1. **Estructura del DTO `ProjectDashboardResponse`**: la IA sugirió separar
+   `ProjectSummary` en un archivo Java propio. Opté por anidarlo como `record`
+   estático dentro de `ProjectDashboardResponse` porque es un DTO auxiliar con
+   cuatro campos simples que solo existe en el contexto del dashboard; un archivo
+   adicional habría fragmentado innecesariamente el código.
+
+2. **Acceso a repositorios desde `DashboardService`**: la IA propuso que
+   `DashboardService` llamara a `ProjectService` y `ActivityService` para
+   obtener los datos. Lo rechacé porque `ProjectService` y `ActivityService`
+   devuelven DTOs de presentación (`ProjectResponse`, `ActivityResponse`), no
+   entidades JPA. `DashboardService` necesita entidades `Activity` para poder
+   pasarlas a `EvmService.calculateForActivity`. Acceder directamente a los
+   repositorios es la opción correcta y evita una capa de conversión ida-y-vuelta
+   innecesaria.
 
 ## Decisión de arquitectura independiente
 
-Se adoptó un **monolito modular organizado por funcionalidad** con stack
-imperativo (Spring MVC + JPA). El detalle y la justificación se encuentran en
-[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+Se mantuvo el **monolito modular** para los módulos `evm` y `dashboard`, con
+separación estricta: `evm` solo contiene cálculo en memoria (sin JPA, sin
+repositorios, sin controladores), y `dashboard` orquesta sin lógica. Esta
+separación garantiza que el motor de cálculo pueda probarse de forma completamente
+unitaria sin levantar Spring ni base de datos. El detalle de dependencias entre
+módulos se documenta en [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## Reflexión final
 
-_Pendiente._ Se completará al cierre de fases posteriores.
+El backend de evm-management quedó completamente implementado en cuatro prompts.
+Las decisiones más importantes vinieron del análisis del código existente antes
+de escribir una sola línea nueva: leer `application.yml` antes de diseñar los
+DTOs evitó un bug de serialización (Jackson `non_null` vs. nulos explícitos en
+el dashboard). La regla de oro de esta fase fue: **entender el contrato antes de
+implementar**, y **probar antes de dar por terminado**. Los 102 tests con 0
+fallos y 100 % de cobertura en las capas de negocio son la evidencia de que se
+cumplió.

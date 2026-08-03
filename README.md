@@ -5,15 +5,203 @@ Sistema de gestión de proyectos con indicadores **Earned Value Management (EVM)
 ## Objetivo general
 
 Proveer una plataforma para planificar proyectos y sus actividades y calcular
-indicadores EVM (PV, EV, AC, CV, SV, CPI, SPI, EAC, ETC, VAC, entre otros) que
-permitan monitorear el desempeño en costo y cronograma.
+indicadores EVM (PV, EV, AC, CV, SV, CPI, SPI, EAC, VAC) que permitan
+monitorear el desempeño en costo y cronograma.
 
-> **Estado actual:** además de la **base técnica** del backend, ya están
-> implementados el **CRUD de proyectos** (entidad `Project`, migración Flyway
-> `V1`) y el **CRUD de actividades** asociadas a proyectos (entidad `Activity`,
-> relación `ManyToOne`, migración Flyway `V2`), ambos con endpoints REST,
-> validaciones y manejo de errores. El resto del dominio funcional (cálculo de
-> indicadores EVM, dashboard y frontend) **todavía no está implementado**.
+> **Estado actual — backend completado.** El backend incluye CRUD de proyectos,
+> CRUD de actividades, motor de cálculo EVM (BigDecimal, sin double/float),
+> dashboard consolidado, documentación OpenAPI (Swagger UI) y cobertura ≥ 80 %
+> en todas las capas de lógica de negocio.
+
+## Tecnologías utilizadas
+
+- Java 21
+- Spring Boot 4.1.0 (Spring Web MVC, Spring Data JPA, Validation, Actuator)
+- PostgreSQL 17 (runtime) / H2 (solo pruebas, en modo compatible PostgreSQL)
+- Flyway (migraciones versionadas)
+- springdoc-openapi 3.1.0 (Swagger UI)
+- JaCoCo 0.8.13 (cobertura de pruebas)
+- Lombok
+- Gradle (Gradle Wrapper 9.5.1)
+- Docker Compose (PostgreSQL local)
+
+## Requisitos locales
+
+- JDK 21
+- Docker y Docker Compose (para PostgreSQL local)
+- No es necesario instalar Gradle: usa el wrapper incluido.
+
+## Variables de entorno
+
+Copia `.env.example` a `.env` y ajusta los valores. **No** subas `.env` al
+repositorio.
+
+| Variable            | Descripción                     | Valor por defecto     |
+| ------------------- | ------------------------------- | --------------------- |
+| `POSTGRES_DB`       | Nombre de la base de datos      | `evm_management`      |
+| `POSTGRES_USER`     | Usuario de PostgreSQL           | `evm_user`            |
+| `POSTGRES_PASSWORD` | Contraseña de PostgreSQL        | `change_me_local_dev` |
+| `POSTGRES_HOST`     | Host de PostgreSQL              | `localhost`           |
+| `POSTGRES_PORT`     | Puerto de PostgreSQL            | `5432`                |
+
+## Cómo ejecutar PostgreSQL
+
+```bash
+docker compose up -d
+```
+
+Esto levanta PostgreSQL en el puerto `5432` con un volumen persistente y un
+healthcheck.
+
+## Cómo ejecutar el backend
+
+Windows (PowerShell):
+
+```powershell
+.\gradlew.bat bootRun
+```
+
+Linux/macOS:
+
+```bash
+./gradlew bootRun
+```
+
+El backend queda disponible en `http://localhost:8080`.
+
+Health check:
+
+```
+GET http://localhost:8080/actuator/health
+```
+
+## Swagger UI
+
+Con el backend en ejecución, visita:
+
+```
+http://localhost:8080/swagger-ui/index.html
+```
+
+O la especificación OpenAPI JSON en:
+
+```
+http://localhost:8080/v3/api-docs
+```
+
+## Cómo ejecutar las pruebas
+
+```powershell
+.\gradlew.bat clean test
+```
+
+Las pruebas usan H2 en memoria (perfil `test`) y **no** dependen de una base
+PostgreSQL externa. Flyway aplica las migraciones `V1` y `V2` y Hibernate valida
+el esquema durante las pruebas. Total: **102 pruebas**, 0 fallos.
+
+## Cómo generar el reporte de cobertura
+
+```powershell
+.\gradlew.bat clean build
+```
+
+Genera HTML en `build/reports/jacoco/test/html/index.html`.
+Cobertura de líneas en capas de negocio: **100 %** (mínimo exigido: 80 %).
+
+## Fórmulas EVM
+
+Todas las fórmulas usan **únicamente** `BigDecimal` (escala interna 12 decimales,
+redondeo `HALF_UP`). Los valores monetarios se redondean a 2 decimales; los
+índices (CPI, SPI) a 4 decimales.
+
+| Indicador | Fórmula                         |
+| --------- | ------------------------------- |
+| PV        | `BAC × plannedProgress / 100`   |
+| EV        | `BAC × actualProgress / 100`    |
+| CV        | `EV − AC`                       |
+| SV        | `EV − PV`                       |
+| CPI       | `EV / AC` (4 dec)               |
+| SPI       | `EV / PV` (4 dec)               |
+| EAC       | `BAC / CPI` (2 dec)             |
+| VAC       | `BAC − EAC` (2 dec)             |
+
+## Casos borde
+
+| Situación                    | Efecto                                                       |
+| ---------------------------- | ------------------------------------------------------------ |
+| `AC = 0`                     | `CPI = null`, `costStatus = NOT_EVALUABLE`, `EAC = null`, `VAC = null` |
+| `PV = 0`                     | `SPI = null`, `scheduleStatus = NOT_EVALUABLE`               |
+| `EV = 0, AC > 0`             | `CPI = 0.0000`, `EAC = null`, `VAC = null` (protección división por cero) |
+| Sin actividades              | `bac/pv/ev/ac/cv/sv = 0`, índices `null`, estados `NO_DATA` |
+| Consolidación                | Se suman `BAC`, `PV`, `EV`, `AC` y luego se derivan los índices (**nunca** se promedian CPI/SPI) |
+
+## Ejemplo con 3 actividades
+
+Dadas:
+
+| Actividad | BAC    | plannedProgress | actualProgress | AC     |
+| --------- | ------ | --------------- | -------------- | ------ |
+| Design    | 1000   | 50 %            | 50 %           | 400    |
+| Build     | 2000   | 25 %            | 20 %           | 500    |
+| Test      | 500    | 100 %           | 80 %           | 300    |
+
+Consolidado:
+
+| Métrica | Valor   |
+| ------- | ------- |
+| BAC     | 3500.00 |
+| PV      | 1500.00 |
+| EV      | 1300.00 |
+| AC      | 1200.00 |
+| CV      | 100.00  |
+| SV      | -200.00 |
+| CPI     | 1.0833  |
+| SPI     | 0.8667  |
+| EAC     | 3230.77 |
+| VAC     | 269.23  |
+| costStatus | UNDER_BUDGET |
+| scheduleStatus | BEHIND_SCHEDULE |
+
+## Endpoints completos
+
+### Proyectos
+
+| Método   | Ruta                 | Descripción              |
+| -------- | -------------------- | ------------------------ |
+| `POST`   | `/api/projects`      | Crear proyecto            |
+| `GET`    | `/api/projects`      | Listar proyectos          |
+| `GET`    | `/api/projects/{id}` | Obtener proyecto por id   |
+| `PUT`    | `/api/projects/{id}` | Actualizar proyecto       |
+| `DELETE` | `/api/projects/{id}` | Eliminar proyecto         |
+
+### Actividades
+
+| Método   | Ruta                                                | Descripción                    |
+| -------- | --------------------------------------------------- | ------------------------------ |
+| `POST`   | `/api/projects/{projectId}/activities`              | Crear actividad                |
+| `GET`    | `/api/projects/{projectId}/activities`              | Listar actividades del proyecto |
+| `GET`    | `/api/projects/{projectId}/activities/{activityId}` | Obtener actividad por id        |
+| `PUT`    | `/api/projects/{projectId}/activities/{activityId}` | Actualizar actividad            |
+| `DELETE` | `/api/projects/{projectId}/activities/{activityId}` | Eliminar actividad              |
+
+### Dashboard EVM
+
+| Método | Ruta                                    | Descripción                             |
+| ------ | --------------------------------------- | --------------------------------------- |
+| `GET`  | `/api/projects/{projectId}/dashboard`   | Métricas EVM consolidadas del proyecto  |
+
+## Estado actual del desarrollo
+
+- [x] Configuración e infraestructura base del backend.
+- [x] Manejo global de errores REST.
+- [x] Configuración de PostgreSQL, Flyway y Actuator.
+- [x] CRUD de proyectos.
+- [x] CRUD de actividades.
+- [x] Motor de cálculo EVM (BigDecimal, casos borde, estados).
+- [x] Dashboard consolidado por proyecto.
+- [x] Documentación OpenAPI / Swagger UI.
+- [x] Cobertura de pruebas ≥ 80 % con JaCoCo.
+- [ ] Frontend.
 
 ## Tecnologías utilizadas
 
